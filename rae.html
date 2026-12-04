@@ -125,6 +125,11 @@ button.chip{border:0;color:#fff;font:inherit;font-size:13px;padding:8px 14px;cur
 .vx{padding:10px 12px;border-top:1px solid var(--sep);display:flex;flex-direction:column;gap:8px}.vx video{width:100%;border-radius:8px}.vx .pill{height:40px;margin:0}
 .live{margin:4px 0 6px 23px;max-height:220px;overflow:auto;background:#0d1117;border:1px solid var(--sep);border-radius:10px;padding:10px;font:12px/1.5 ui-monospace,Menlo,monospace;color:#d1d5db;white-space:pre}
 .st.fl{cursor:pointer}.st .cv{margin-left:auto;width:15px;height:15px}
+.chat{position:relative}
+.vp{background:var(--fill);border:0;border-radius:999px;color:#fff;font:600 13px inherit;font-family:inherit;padding:4px 10px;display:flex;align-items:center;gap:4px}.vp svg{width:13px;height:13px}
+#vm{position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:9;width:min(300px,90vw);background:#1c1c1e;border-radius:16px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#vm button{display:block;width:100%;text-align:left;border:0;background:none;color:#fff;font:inherit;padding:10px 12px;border-radius:12px}#vm button.on{background:var(--fill)}#vm small{display:block;color:var(--sub);font-size:12px;margin-top:2px}
+.ct2{margin-top:8px}
 </style>
 </head>
 <body>
@@ -200,9 +205,15 @@ Follow this contract exactly:
 - Call drawFrame(0) once on load so the preview shows a frame.
 - Plan scenes by time range (for example 0-2s intro, 2-5s main, 5-6s outro) with easeInOut transitions.
 After the code say: tap Run, then Export MP4.`}]};
-const S={user:null,key:g("rae_key")||"",model:g("rae_model")||"best-free",prov:g("rae_prov")||"auto",gkey:g("rae_gkey")||"",gmodel:g("rae_gmodel")||"gemini-flash-latest",conns:[],mcp:{},tools:[],tmap:{},ac:null,prof:null,mem:[],chats:[],chat:null,att:[],busy:0};
+const S={user:null,key:g("rae_key")||"",model:g("rae_model")||"best-free",prov:g("rae_prov")||"auto",gkey:g("rae_gkey")||"",gmodel:g("rae_gmodel")||"gemini-flash-latest",conns:[],mcp:{},tools:[],tmap:{},ac:null,prof:null,mem:[],chats:[],chat:null,att:[],busy:0,rae:g("rae_v")||"tartarus"};
 marked.use({breaks:true,renderer:{code(code,info){const[l,f]=(info||"").split(/\s+/);return `<pre data-file="${esc(f||"")}"><code class="language-${esc(l||"plaintext")}">${esc(code)}</code></pre>`}}});
 
+const VAR={cancer:{n:"Cancer 1.4",d:"Fast and short. Quick answers, light code.",p:"You are running as Cancer 1.4, fast mode. Answer directly in as few words as the task allows. Keep code minimal and focused. No long preambles."},
+tartarus:{n:"Tartarus 2.1",d:"Deep and careful. Full code, auto-continues if cut off.",p:"You are running as Tartarus 2.1, deep mode. Think through the request before answering, cover edge cases and check your work. Write complete, runnable code with no placeholders. Keep each file compact so it finishes in one reply; for big projects build one file at a time. If a reply was cut off and the user asks you to continue, resume from the exact next character and never repeat earlier code."}};
+const fenceOpen=t=>((t.match(/```/g)||[]).length%2)==1;
+const isCut=(t,f)=>f=="length"||f=="MAX_TOKENS"||fenceOpen(t);
+const dedupe=(p,b)=>{for(let k=Math.min(200,p.length,b.length);k>=8;k--)if(p.endsWith(b.slice(0,k)))return b.slice(k);return b};
+document.addEventListener("click",e=>{if(!e.target.closest("#vb")){const o=$("#vm");if(o)o.remove()}const c=e.target.closest(".cn");if(c&&!S.busy){c.remove();$("#in").value="Continue exactly where the last reply was cut off. Do not repeat anything.";send()}});
 const bg=()=>S.prof.palette.forEach((c,i)=>$("#bg").style.setProperty("--c"+i,c));
 function paintMd(el,text){
   el.innerHTML=DOMPurify.sanitize(marked.parse(text||""));
@@ -341,13 +352,14 @@ async function boot(){try{S.jl=await finishLogin()}catch(e){S.je=e.message}
 
 /* chat */
 function chatView(){
-  app.innerHTML=`<div class="chat"><div class="top"><button class="ib" id="mn">${I("menu")}</button><div class="tt"><b>Rae</b><span id="ct">${esc(S.chat.title)}</span></div><button class="ib" id="nw">${I("square-pen")}</button></div>
+  app.innerHTML=`<div class="chat"><div class="top"><button class="ib" id="mn">${I("menu")}</button><div class="tt"><button class="vp" id="vb">${esc(VAR[S.rae].n)}${I("chevron-down")}</button><span id="ct">${esc(S.chat.title)}</span></div><button class="ib" id="nw">${I("square-pen")}</button></div>
   <div id="ms"></div><div id="ch"></div><div class="comp"><div id="pop"><button data-i="f1">${I("image")}Image</button><button data-i="f2">${I("file-text")}File</button><button data-i="f3">${I("music")}Sound</button></div>
   <div class="bar"><button class="ib" id="pc">${I("paperclip")}</button><textarea id="in" rows="1" placeholder="Message Rae"></textarea><button class="shiny sm" id="sd"><span>${I("arrow-up")}</span></button></div></div>
   <input type="file" hidden id="f1" accept="image/*"><input type="file" hidden id="f2" accept=".txt,.md,.json,.csv,.js,.ts,.py,.html,.css,.sql,.xml,.yml,.pdf"><input type="file" hidden id="f3" accept="audio/*"></div>`;
   if(!S.chat.msgs.length)$("#ms").innerHTML=`<div class="empty"><h1>Hi, I’m Rae.</h1><p class="sub">Ask me anything, drop in a file, or tell me what to build.</p><div class="sg"><button class="chip">Design a landing page for a bakery</button><button class="chip">Explain this code to me</button><button class="chip">Help me plan my week</button></div></div>`;
   S.chat.msgs.forEach(addMsg);ic();drawAtt();document.querySelectorAll(".sg .chip").forEach(b=>b.onclick=()=>{const t=$("#in");t.value=b.textContent;t.focus()});
-  $("#mn").onclick=menu;$("#nw").onclick=()=>{S.chat={id:null,title:"New chat",msgs:[]};S.att=[];chatView()};
+  $("#mn").onclick=menu;
+  $("#vb").onclick=()=>{const o=$("#vm");if(o)return o.remove();const m=document.createElement("div");m.id="vm";m.innerHTML=Object.entries(VAR).map(([k,v])=>`<button data-v="${k}" class="${S.rae==k?"on":""}"><b>${v.n}</b><small>${v.d}</small></button>`).join("");$(".chat").append(m);m.onclick=ev=>{const b=ev.target.closest("[data-v]");if(!b)return;S.rae=b.dataset.v;w("rae_v",S.rae);$("#vb").innerHTML=esc(VAR[S.rae].n)+I("chevron-down");ic();m.remove()}};$("#nw").onclick=()=>{S.chat={id:null,title:"New chat",msgs:[]};S.att=[];chatView()};
   $("#pc").onclick=()=>$("#pop").classList.toggle("open");
   document.querySelectorAll("#pop button").forEach(b=>b.onclick=()=>{$("#pop").classList.remove("open");$("#"+b.dataset.i).click()});
   ["f1","f2","f3"].forEach((id,k)=>$("#"+id).onchange=async e=>{const f=e.target.files[0];e.target.value="";if(f)await attach(f,["image","file","sound"][k])});
@@ -359,7 +371,7 @@ function addMsg(m){
   const e=$("#ms .empty");if(e)e.remove();
   const d=document.createElement("div");d.className=m.role=="user"?"um":"am";
   if(m.role=="user")d.innerHTML=`<div>${esc(m.text)}</div>`+(m.att||[]).map(n=>`<span class="chip">${I("paperclip")}${esc(n)}</span>`).join("");
-  else{d.innerHTML=`<b class="nm">Rae</b><div class="steps"></div><div class="md"></div>`;paintMd(d.querySelector(".md"),m.text)}
+  else{d.innerHTML=`<b class="nm">Rae</b><div class="steps"></div><div class="md"></div>`;paintMd(d.querySelector(".md"),m.text);if(m.cut&&m===S.chat.msgs[S.chat.msgs.length-1])d.insertAdjacentHTML("beforeend",`<button class="pill ct2 cn">Continue</button>`)}
   $("#ms").append(d);ic();$("#ms").scrollTop=1e9;return d;
 }
 async function attach(f,k){
@@ -461,24 +473,25 @@ async function turn(pv,sys,hist,extra,on,signal){
   let text="";
   if(pv=="gemini"){
     const body={systemInstruction:{parts:[{text:sys}]},contents:[...hist.map(m=>({role:m.role=="user"?"user":"model",parts:m.role=="user"?gP(m):[{text:m.text}]})),...extra]};
+    if(S.rae=="tartarus")body.generationConfig={maxOutputTokens:16384,temperature:.4};
     if(S.tools.length)body.tools=[{functionDeclarations:S.tools.map(t=>({name:t.name,description:t.description,parametersJsonSchema:t.schema}))}];
     const r=await fetch(gURL(1),{method:"POST",headers:gh(),body:JSON.stringify(body),signal});
     if(!r.ok)await bad(r,"Gemini");
-    const calls=[];
-    await sse(r,j=>(j.candidates?.[0]?.content?.parts||[]).forEach(p=>{if(p.text){text+=p.text;on(p.text)}if(p.functionCall)calls.push({name:p.functionCall.name,args:p.functionCall.args||{},raw:p})}));
-    return{text,calls,model:S.gmodel};
+    const calls=[];let fin="";
+    await sse(r,j=>{const cd=j.candidates?.[0];if(cd?.finishReason)fin=cd.finishReason;(cd?.content?.parts||[]).forEach(p=>{if(p.text){text+=p.text;on(p.text)}if(p.functionCall)calls.push({name:p.functionCall.name,args:p.functionCall.args||{},raw:p})})});
+    return{text,calls,model:S.gmodel,finish:fin};
   }
   const ids=await orModels(hist);const body={...(ids.length>1?{models:ids}:{model:ids[0]}),stream:true,messages:[{role:"system",content:sys},...hist.map(m=>({role:m.role,content:m.role=="user"?orC(m):m.text})),...extra]};
   if(S.tools.length)body.tools=S.tools.map(t=>({type:"function",function:{name:t.name,description:t.description,parameters:t.schema}}));
   const r=await fetch(URL_,{method:"POST",headers:{Authorization:"Bearer "+S.key,"Content-Type":"application/json"},body:JSON.stringify(body),signal});
   if(!r.ok)await bad(r,"OpenRouter");
-  const tc=[];let mdl="";
-  await sse(r,j=>{if(j.model)mdl=j.model;const d=j.choices?.[0]?.delta;if(!d)return;if(d.content){text+=d.content;on(d.content)}
+  const tc=[];let mdl="",fin="";
+  await sse(r,j=>{if(j.model)mdl=j.model;const fr=j.choices?.[0]?.finish_reason;if(fr)fin=fr;const d=j.choices?.[0]?.delta;if(!d)return;if(d.content){text+=d.content;on(d.content)}
     (d.tool_calls||[]).forEach(x=>{const o=tc[x.index||0]=tc[x.index||0]||{id:"",name:"",args:""};if(x.id)o.id=x.id;if(x.function?.name)o.name+=x.function.name;if(x.function?.arguments)o.args+=x.function.arguments})});
-  return{text,model:mdl,calls:tc.filter(Boolean).map(o=>{let a={};try{a=JSON.parse(o.args||"{}")}catch(e){}return{id:o.id,name:o.name,args:a}})};
+  return{text,model:mdl,finish:fin,calls:tc.filter(Boolean).map(o=>{let a={};try{a=JSON.parse(o.args||"{}")}catch(e){}return{id:o.id,name:o.name,args:a}})};
 }
 async function persist(chat){
-  const rows={title:chat.title,messages:chat.msgs.map(({role,text,att})=>({role,text,att})),updated_at:new Date().toISOString()};
+  const rows={title:chat.title,messages:chat.msgs.map(({role,text,att,v,cut})=>({role,text,att,v,cut})),updated_at:new Date().toISOString()};
   if(chat.id)await sb.from("rae_chats").update(rows).eq("id",chat.id);
   else{const{data}=await sb.from("rae_chats").insert(rows).select("id").single();if(data)chat.id=data.id}
 }
@@ -507,16 +520,16 @@ async function send(){
     const useTools=S.conns.some(c=>c.enabled)&&(it.mcp||!(it.code||it.ui||it.video));if(useTools)step("plug","Connecting tools");
     if(useTools)await loadTools(step);else{S.tools=[];S.tmap={}}
     step("sparkles","Thinking");
-    const sys=`You are Rae, a personal AI agent. Personality: ${S.prof.personality}.\n${S.prof.system_prompt}\n\nToday is ${new Date().toDateString()}.\n\n`
+    const sys=`You are Rae, a personal AI agent. Personality: ${S.prof.personality}.\n${S.prof.system_prompt}\n\nToday is ${new Date().toDateString()}.\n\n${VAR[S.rae].p}\n\n`
       +(S.mem.length?"What you remember about the user:\n"+S.mem.map(m=>`- [${m.topic}] ${m.text}`).join("\n")+"\n\n":"")
       +(hit.length?"The latest user message contains skill files. Follow them closely and let them override your defaults.":"")
       +`\n\nReply in Markdown. Put code in fenced blocks whose info string is the language then a filename, like \`\`\`html index.html. Make runnable web pages one self-contained html file the app can run. End EVERY final reply with one line: <rae>{"title":"2-4 word topic of this chat","remember":[{"topic":"1-2 word topic","text":"short fact"}]}</rae>. "remember" holds only durable facts or preferences the user just shared about themselves or their projects, otherwise []. Never remember passwords, keys or ID numbers. Never mention this line.`+(S.tools.length?"\n\nConnected tools you can call: "+S.tools.map(t=>t.name).join(", ")+".":S.conns.some(c=>c.enabled)?"":"\n\nNo connectors are connected right now, so never claim to use external tools. If asked about MCP, explain the user can add one in Menu > Connectors.")+"\n\nCode blocks in html or js get a Run button that shows the console output.";
-    const hist=chat.msgs.slice(-20),pl=provs();let used=0,um_model="";
+    const hist=chat.msgs.slice(-20),pl=provs();let used=0,um_model="",fin="",upv=pl[0];
     for(let pi=0;pi<pl.length;pi++){
-      const pv=pl[pi],extra=[];
+      const pv=pl[pi],extra=[];upv=pv;
       try{
         for(let k=0;k<6;k++){
-          const res=await turn(pv,sys,hist,extra,on,S.ac.signal);um_model=res.model||um_model;
+          const res=await turn(pv,sys,hist,extra,on,S.ac.signal);um_model=res.model||um_model;fin=res.finish||"";
           if(!res.calls.length)break;
           const outs=[];
           for(const c of res.calls){
@@ -535,9 +548,10 @@ async function send(){
         step("repeat","Switching to "+(pl[pi+1]=="gemini"?"Gemini":"OpenRouter"));
       }
     }
+    if(S.rae=="tartarus"&&!S.ac.signal.aborted){for(let c=0;c<5&&isCut(vis(full),fin);c++){step("rotate-cw","Continuing cut-off reply ("+(c+1)+"/5)");const pre=vis(full),op=fenceOpen(pre),p=op?"Your last reply was cut off inside an open code block. Continue the code from the exact next character. Do not repeat anything, do not restart the code fence, no commentary first. Close the block with ``` when the file is complete, then finish the reply and end with the <rae> line.":"Your last reply was cut off. Continue from the exact next word without repeating anything, then end with the <rae> line.";let b="",dn=0;const cl=x=>dedupe(pre,op?x.replace(/^\s*```\w+[^\n]*\n/,""):x);const o2=d=>{if(dn)return on(d);b+=d;if(b.length>=200){dn=1;on(cl(b))}};const r=await turn(upv,sys,[...hist,{role:"assistant",text:pre},{role:"user",text:p,txt:p}],[],o2,S.ac.signal);if(!dn&&b)on(cl(b));fin=r.finish||"";if(!r.text.trim())break}}
     cancelAnimationFrame(raf);const text=vis(full).trim();paintMd(md,text);step.files(parseFiles(text));scr();
-    chat.msgs.push({role:"assistant",text});
-    if(um_model)am.insertAdjacentHTML("beforeend",`<div class="dim" style="margin-top:6px;font-size:12px">${esc(um_model.replace(":free",""))}</div>`);let meta=null;try{meta=JSON.parse((full.match(/<rae>([\s\S]*?)<\/rae>/)||[])[1])}catch(e){}
+    const cut=S.rae=="tartarus"&&isCut(text,fin);chat.msgs.push({role:"assistant",text,v:S.rae,cut});if(cut)am.insertAdjacentHTML("beforeend",`<button class="pill ct2 cn">Continue</button>`);
+    if(um_model)am.insertAdjacentHTML("beforeend",`<div class="dim" style="margin-top:6px;font-size:12px">${esc(VAR[S.rae].n)} · ${esc(um_model.replace(":free",""))}</div>`);let meta=null;try{meta=JSON.parse((full.match(/<rae>([\s\S]*?)<\/rae>/)||[])[1])}catch(e){}
     if(meta?.remember?.length){
       let n=0;for(const m of meta.remember){
         const tx=String(m.text||"").trim();if(!tx||S.mem.some(x=>x.text.toLowerCase()==tx.toLowerCase()))continue;
